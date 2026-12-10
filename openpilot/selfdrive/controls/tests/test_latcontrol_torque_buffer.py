@@ -35,4 +35,8 @@ class TestLatControlTorqueBuffer(OpenpilotTestCase):
 
     for _ in range(buffer_steps):
       controller.update(False, CS, VM, params, False, 0.0, False, 0.2)
-    assert all(val == 0 for val in controller.lat_accel_request_buffer)
+    # setpoint LPF (VERSION 3) decays toward zero asymptotically; the buffer
+    # passes through a transient, so assert on the settled state instead of
+    # every historical entry
+    assert abs(controller.setpoint_filter.x) < 1e-5
+    assert abs(controller.lat_accel_request_buffer[-1]) < 1e-5
