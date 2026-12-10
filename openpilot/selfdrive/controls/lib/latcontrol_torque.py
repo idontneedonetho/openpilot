@@ -25,14 +25,12 @@ KI = 0.15
 
 INTERP_SPEEDS = [1, 1.5, 2.0, 3.0, 5, 7.5, 10, 15, 30]
 KP_INTERP = [250, 120, 65, 30, 11.5, 5.5, 3.5, 2.0, KP]
-KD_INTERP = [0.0, 0.01, 0.02, 0.03, 0.05, 0.05, 0.05, 0.05, 0.05]
 
 LP_FILTER_CUTOFF_HZ = 0.7
 JERK_LOOKAHEAD_SECONDS = 0.19
 JERK_GAIN = 0.3
 LAT_ACCEL_REQUEST_BUFFER_SECONDS = 1.0
-ERROR_RATE_FILTER_CUTOFF_HZ = 2.0
-VERSION = 2
+VERSION = 1
 
 class LatControlTorque(LatControl):
   def __init__(self, CP, CI, dt):
@@ -40,15 +38,13 @@ class LatControlTorque(LatControl):
     self.torque_params = CP.lateralTuning.torque.as_builder()
     self.torque_from_lateral_accel = CI.torque_from_lateral_accel()
     self.lateral_accel_from_torque = CI.lateral_accel_from_torque()
-    self.pid = PIDController([INTERP_SPEEDS, KP_INTERP], KI, [INTERP_SPEEDS, KD_INTERP], rate=1/self.dt)
+    self.pid = PIDController([INTERP_SPEEDS, KP_INTERP], KI, rate=1/self.dt)
     self.update_limits()
     self.steering_angle_deadzone_deg = self.torque_params.steeringAngleDeadzoneDeg
     self.lat_accel_request_buffer_len = int(LAT_ACCEL_REQUEST_BUFFER_SECONDS / self.dt)
     self.lat_accel_request_buffer = deque([0.] * self.lat_accel_request_buffer_len , maxlen=self.lat_accel_request_buffer_len)
     self.lookahead_frames = int(JERK_LOOKAHEAD_SECONDS / self.dt)
     self.jerk_filter = FirstOrderFilter(0.0, 1 / (2 * np.pi * LP_FILTER_CUTOFF_HZ), self.dt)
-    self.prev_error = 0.0
-    self.error_rate_filter = FirstOrderFilter(0.0, 1 / (2 * np.pi * ERROR_RATE_FILTER_CUTOFF_HZ), self.dt)
 
   def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
     self.torque_params.latAccelFactor = latAccelFactor
@@ -89,20 +85,12 @@ class LatControlTorque(LatControl):
     if not active:
       output_torque = 0.0
       pid_log.active = False
-      self.prev_error = 0.0
-      self.error_rate_filter.x = 0.0
-      self.error_rate_filter.initialized = True
     else:
       # do error correction in lateral acceleration space, convert at end to handle non-linear torque responses correctly
       pid_log.error = float(error)
 
-      # Compute error rate for derivative term (low-passed to prevent noise amplification)
-      raw_error_rate = (error - self.prev_error) / self.dt
-      filtered_error_rate = self.error_rate_filter.update(raw_error_rate)
-      self.prev_error = error
-
       freeze_integrator = steer_limited_by_safety or CS.steeringPressed or CS.vEgo < 5
-      output_lataccel = self.pid.update(pid_log.error, error_rate=filtered_error_rate, speed=CS.vEgo, feedforward=ff, freeze_integrator=freeze_integrator)
+      output_lataccel = self.pid.update(pid_log.error, speed=CS.vEgo, feedforward=ff, freeze_integrator=freeze_integrator)
       output_torque = self.torque_from_lateral_accel(output_lataccel, self.torque_params)
 
       pid_log.active = True
