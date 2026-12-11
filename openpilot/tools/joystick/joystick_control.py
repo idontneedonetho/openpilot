@@ -22,7 +22,12 @@ class Keyboard:
                      'a': 'steer', 'd': 'steer'}
     self.axes_values = {'gb': 0., 'steer': 0.}
     self.axes_order = ['gb', 'steer']
+    self.steer_axis = 'steer'
     self.cancel = False
+
+  @property
+  def long_value(self):
+    return self.axes_values['gb']
 
   def update(self):
     key = self.kb.getch().lower()
@@ -42,50 +47,61 @@ class Keyboard:
 
 class Joystick:
   def __init__(self):
-    # This class supports a PlayStation 5 DualSense controller on the comma 3X
-    # TODO: find a way to get this from API or detect gamepad/PC, perhaps "inputs" doesn't support it
+    # GTA V driving scheme: left stick = steer, left trigger = brake, right trigger = accel
     self.cancel_button = 'BTN_NORTH'  # BTN_NORTH=X/triangle
     if HARDWARE.get_device_type() == 'pc':
-      accel_axis = 'ABS_Z'
-      steer_axis = 'ABS_RX'
-      # TODO: once the longcontrol API is finalized, we can replace this with outputting gas/brake and steering
-      self.flip_map = {'ABS_RZ': accel_axis}
+      steer_axis = 'ABS_X'   # left stick horizontal
+      accel_axis = 'ABS_RZ'  # right trigger
+      brake_axis = 'ABS_BRAKE'  # left trigger
     else:
-      accel_axis = 'ABS_RX'
-      steer_axis = 'ABS_Z'
-      self.flip_map = {'ABS_RY': accel_axis}
+      steer_axis = 'ABS_X'   # left stick horizontal (Xbox/PS via inputs library)
+      accel_axis = 'ABS_RZ'  # right trigger
+      brake_axis = 'ABS_BRAKE'  # left trigger
 
-    self.min_axis_value = {accel_axis: 0., steer_axis: 0.}
-    self.max_axis_value = {accel_axis: 255., steer_axis: 255.}
-    self.axes_values = {accel_axis: 0., steer_axis: 0.}
-    self.axes_order = [accel_axis, steer_axis]
+    self.min_axis_value = {steer_axis: -255., accel_axis: 0., brake_axis: 0.}
+    self.max_axis_value = {steer_axis: 255., accel_axis: 255., brake_axis: 255.}
+    self.axes_values = {steer_axis: 0., accel_axis: 0., brake_axis: 0.}
+    self.accel_axis = accel_axis
+    self.brake_axis = brake_axis
+    self.steer_axis = steer_axis
+    self.axes_order = ['long', 'steer']  # joystickd expects [longitudinal, lateral]
+    self.long_value = 0.0  # combined brake/gas, -1..1
     self.cancel = False
 
   def update(self):
     try:
-      joystick_event = get_gamepad()[0]
+      event = get_gamepad()[0]
     except (OSError, UnpluggedError):
       self.axes_values = dict.fromkeys(self.axes_values, 0.)
+      self.long_value = 0.0
       return False
 
-    event = (joystick_event.code, joystick_event.state)
+    event_code = event.code
+    event_state = event.state
 
-    # flip left trigger to negative accel
-    if event[0] in self.flip_map:
-      event = (self.flip_map[event[0]], -event[1])
-
-    if event[0] == self.cancel_button:
-      if event[1] == 1:
+    if event_code == self.cancel_button:
+      if event_state == 1:
         self.cancel = True
-      elif event[1] == 0:   # state 0 is falling edge
+      elif event_state == 0:
         self.cancel = False
-    elif event[0] in self.axes_values:
-      self.max_axis_value[event[0]] = max(event[1], self.max_axis_value[event[0]])
-      self.min_axis_value[event[0]] = min(event[1], self.min_axis_value[event[0]])
-
-      norm = -float(np.interp(event[1], [self.min_axis_value[event[0]], self.max_axis_value[event[0]]], [-1., 1.]))
-      norm = norm if abs(norm) > 0.03 else 0.  # center can be noisy, deadzone of 3%
-      self.axes_values[event[0]] = EXPO * norm ** 3 + (1 - EXPO) * norm  # less action near center for fine control
+    elif event_code == self.steer_axis:
+      # steering stick: bipolar, centered at rest; auto-calibrate range
+      self.max_axis_value[event_code] = max(event_state, self.max_axis_value[event_code])
+      self.min_axis_value[event_code] = min(event_state, self.min_axis_value[event_code])
+      norm = -float(np.interp(event_state,
+                              [self.min_axis_value[event_code], self.max_axis_value[event_code]],
+                              [-1., 1.]))
+      norm = norm if abs(norm) > 0.03 else 0.  # 3% deadzone at center
+      self.axes_values[event_code] = EXPO * norm ** 3 + (1 - EXPO) * norm
+    elif event_code in (self.accel_axis, self.brake_axis):
+      # triggers: unipolar, released=0, fully pulled=max; no inversion, no deadzone
+      lo = min(self.min_axis_value[event_code], 255.)
+      hi = max(self.max_axis_value[event_code], 256.)
+      val = float(np.clip((event_state - lo) / max(hi - lo, 1), 0., 1.))
+      self.axes_values[event_code] = val
+      gas = val if event_code == self.accel_axis else 0.
+      brake = val if event_code == self.brake_axis else 0.
+      self.long_value = float(np.clip(gas - brake, -1, 1))
     else:
       return False
     return True
@@ -102,7 +118,8 @@ def send_thread(joystick):
 
     joystick_msg = messaging.new_message('testJoystick')
     joystick_msg.valid = True
-    joystick_msg.testJoystick.axes = [joystick.axes_values[ax] for ax in joystick.axes_order]
+    # joystickd reads axes[0]=longitudinal, axes[1]=lateral
+    joystick_msg.testJoystick.axes = [joystick.long_value, joystick.axes_values[joystick.steer_axis]]
 
     pm.send('testJoystick', joystick_msg)
 
@@ -122,8 +139,9 @@ def main():
 
 if __name__ == '__main__':
   parser = argparse.ArgumentParser(description='Publishes events from your joystick to control your car.\n' +
-                                               'openpilot must be offroad before starting joystick_control. This tool supports ' +
-                                               'a PlayStation 5 DualSense controller on the comma 3X.',
+                                               'openpilot must be offroad before starting joystick_control.\n' +
+                                               'GTA V driving scheme: left stick steers, left trigger brakes,\n' +
+                                               'right trigger accelerates, X/triangle cancels.',
                                    formatter_class=argparse.ArgumentDefaultsHelpFormatter)
   parser.add_argument('--keyboard', action='store_true', help='Use your keyboard instead of a joystick')
   args = parser.parse_args()
