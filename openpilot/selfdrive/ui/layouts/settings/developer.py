@@ -57,7 +57,7 @@ class DeveloperLayout(Widget):
       description="",
       initial_state=self._params.get_bool("JoystickDebugMode"),
       callback=self._on_joystick_debug_mode,
-      enabled=ui_state.is_offroad,
+      # toggleable onroad: manager hot-swaps controlsd->joystickd from params
     )
 
     self._long_maneuver_toggle = toggle_item(

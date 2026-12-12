@@ -139,9 +139,10 @@ def main():
 
 if __name__ == '__main__':
   parser = argparse.ArgumentParser(description='Publishes events from your joystick to control your car.\n' +
-                                               'openpilot must be offroad before starting joystick_control.\n' +
                                                'GTA V driving scheme: left stick steers, left trigger brakes,\n' +
-                                               'right trigger accelerates, X/triangle cancels.',
+                                               'right trigger accelerates, X/triangle cancels.\n' +
+                                               'Enable "joystick debug mode" in settings first; the manager\n' +
+                                               'hot-swaps controlsd for joystickd automatically.',
                                    formatter_class=argparse.ArgumentDefaultsHelpFormatter)
   parser.add_argument('--keyboard', action='store_true', help='Use your keyboard instead of a joystick')
   args = parser.parse_args()
