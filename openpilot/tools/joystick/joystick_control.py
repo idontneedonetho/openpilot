@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-import sys
 import argparse
 import threading
 import numpy as np
-from inputs import UnpluggedError, get_gamepad
+from inputs import devices, get_gamepad
 
 from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
-from openpilot.common.hardware import HARDWARE, PC
+from openpilot.common.hardware import HARDWARE
+from openpilot.common.swaglog import cloudlog
 from openpilot.tools.lib.kbhit import KBHit
 
 EXPO = 0.4
@@ -60,13 +60,24 @@ class Joystick:
     self.axes_values = {accel_axis: 0., steer_axis: 0.}
     self.axes_order = [accel_axis, steer_axis]
     self.cancel = False
+    self.unknown_codes = set()
+    self.error_reported = False
+
+    names = [dev.name for dev in devices.gamepads]
+    cloudlog.info(f"joystick_control: gamepads detected: {names}")
+    print(f"joystick_control: gamepads detected: {names}", flush=True)
 
   def update(self):
     try:
       joystick_event = get_gamepad()[0]
-    except (OSError, UnpluggedError):
+    except Exception as e:
+      if not self.error_reported:
+        cloudlog.error(f"joystick_control: no gamepad input ({e})")
+        print(f"joystick_control: no gamepad input ({e})", flush=True)
+        self.error_reported = True
       self.axes_values = dict.fromkeys(self.axes_values, 0.)
       return False
+    self.error_reported = False
 
     event = (joystick_event.code, joystick_event.state)
 
@@ -87,6 +98,10 @@ class Joystick:
       norm = norm if abs(norm) > 0.03 else 0.  # center can be noisy, deadzone of 3%
       self.axes_values[event[0]] = EXPO * norm ** 3 + (1 - EXPO) * norm  # less action near center for fine control
     else:
+      if event[0] not in self.unknown_codes:
+        self.unknown_codes.add(event[0])
+        cloudlog.warning(f"joystick_control: ignoring unmapped event code {event[0]} (state={event[1]})")
+        print(f"joystick_control: ignoring unmapped event code {event[0]} (state={event[1]})", flush=True)
       return False
     return True
 
@@ -122,15 +137,11 @@ def main():
 
 if __name__ == '__main__':
   parser = argparse.ArgumentParser(description='Publishes events from your joystick to control your car.\n' +
-                                               'openpilot must be offroad before starting joystick_control. This tool supports ' +
-                                               'a PlayStation 5 DualSense controller on the comma 3X.',
+                                               'Enable "joystick debug mode" in settings; the manager\n' +
+                                               'hot-swaps controlsd for joystickd automatically.',
                                    formatter_class=argparse.ArgumentDefaultsHelpFormatter)
   parser.add_argument('--keyboard', action='store_true', help='Use your keyboard instead of a joystick')
   args = parser.parse_args()
-
-  if not PC and not Params().get_bool("IsOffroad"):
-    print("The car must be off before running joystick_control.")
-    sys.exit()
 
   print()
   if args.keyboard:

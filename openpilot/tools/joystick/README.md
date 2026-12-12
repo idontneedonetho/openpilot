@@ -7,7 +7,10 @@ joystick_control uses [inputs](https://pypi.org/project/inputs) which supports m
 
 ## Usage
 
-The car must be off, and openpilot must be offroad before starting `joystick_control`.
+Enable `joystick debug mode` in the device's developer settings while driving. The manager
+hot-swaps controlsd for joystickd automatically; the car does not need to be offroad.
+Axis status prints in the shell, and any unrecognized controller event codes are logged once
+each so they can be mapped in `joystick_control.py`.
 
 ### Using a keyboard
 
