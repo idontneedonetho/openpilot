@@ -26,20 +26,11 @@ KI = 0.15
 INTERP_SPEEDS = [1, 1.5, 2.0, 3.0, 5, 7.5, 10, 15, 30]
 KP_INTERP = [250, 120, 65, 30, 11.5, 5.5, 3.5, 2.0, KP]
 
-LP_FILTER_CUTOFF_HZ = 0.7
+LP_FILTER_CUTOFF_HZ = 1.2
 JERK_LOOKAHEAD_SECONDS = 0.19
 JERK_GAIN = 0.3
 LAT_ACCEL_REQUEST_BUFFER_SECONDS = 1.0
-# Low-pass the steering angle measurement so the feedback loop doesn't chase
-# wheel vibration (~1.7-2.0Hz breakaway/EPS resonance). Feedforward path is
-# untouched; only the trim feedback rejects the oscillation band.
-MEASUREMENT_FILTER_CUTOFF_HZ = 1.0
-# Low-pass the setpoint: the model's desiredCurvature output alternates +/-
-# ~1e-3 rad/m every 20Hz action frame during cruise (sign-flip fraction ~0.5),
-# which the error path amplifies into torque flutter that pokes the stuck
-# wheel around instead of committing to breakaway. Real maneuvers are <1Hz.
-SETPOINT_FILTER_CUTOFF_HZ = 2.0
-VERSION = 3
+VERSION = 1
 
 class LatControlTorque(LatControl):
   def __init__(self, CP, CI, dt):
@@ -54,15 +45,6 @@ class LatControlTorque(LatControl):
     self.lat_accel_request_buffer = deque([0.] * self.lat_accel_request_buffer_len , maxlen=self.lat_accel_request_buffer_len)
     self.lookahead_frames = int(JERK_LOOKAHEAD_SECONDS / self.dt)
     self.jerk_filter = FirstOrderFilter(0.0, 1 / (2 * np.pi * LP_FILTER_CUTOFF_HZ), self.dt)
-    # Filters the measured lateral accel (from steering angle) so the feedback
-    # path does not chase ~2Hz wheel vibration; feedforward is unaffected.
-    # initialized=False seeds the filter with the first real measurement so
-    # engaging mid-drive doesn't step the error.
-    self.measurement_filter = FirstOrderFilter(0.0, 1 / (2 * np.pi * MEASUREMENT_FILTER_CUTOFF_HZ), self.dt, initialized=False)
-    # Low-pass the planner setpoint at the single point where it enters BOTH
-    # the delay buffer (error) and the FF term, so model output jitter cannot
-    # reach P/I/friction. initialized=False seeds on first sample.
-    self.setpoint_filter = FirstOrderFilter(0.0, 1 / (2 * np.pi * SETPOINT_FILTER_CUTOFF_HZ), self.dt, initialized=False)
 
   def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
     self.torque_params.latAccelFactor = latAccelFactor
@@ -78,14 +60,8 @@ class LatControlTorque(LatControl):
     pid_log = log.ControlsState.LateralTorqueState.new_message()
     pid_log.version = VERSION
     measured_curvature = -VM.calc_curvature(math.radians(CS.steeringAngleDeg - params.angleOffsetDeg), CS.vEgo, params.roll)
-    # Low-pass the measurement: the feedback (P/I/friction) must not chase the
-    # ~1.7-2.0Hz wheel vibration coming off the EPS/rack; that reaction feeds the
-    # resonance. Feedforward (setpoint) path is untouched. Filter is updated every
-    # cycle regardless of `active` so it is always seeded to the current state.
-    measurement = self.measurement_filter.update(measured_curvature * CS.vEgo ** 2)
-    # Filtered once here so BOTH consumers (delay-buffer setpoint and FF) see
-    # the smooth signal; real maneuvers are <1Hz, model jitter is ~5-10Hz.
-    future_desired_lateral_accel = self.setpoint_filter.update(desired_curvature * CS.vEgo ** 2)
+    measurement = measured_curvature * CS.vEgo ** 2
+    future_desired_lateral_accel = desired_curvature * CS.vEgo ** 2
     self.lat_accel_request_buffer.append(future_desired_lateral_accel)
 
     roll_compensation = params.roll * ACCELERATION_DUE_TO_GRAVITY
