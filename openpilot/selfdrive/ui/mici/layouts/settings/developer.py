@@ -83,6 +83,10 @@ class DeveloperLayoutMici(NavScroller):
                                         toggle_callback=self._on_alpha_long_enabled,
                                         description="Use alpha openpilot longitudinal control instead of stock ACC. This may disable Automatic Emergency " +
                                                     "Braking (AEB).")
+    self._lta_test_toggle = BigToggle("Prius angle control\n(LTA test)", initial_state=ui_state.params.get_bool("LTA_test"),
+                                      toggle_callback=self._on_lta_test_enabled,
+                                      description="TEST ONLY: switch lateral control from torque to steering-angle (LTA) on the swapped TSS2 rack. " +
+                                                   "0x191 gateway routing and EPS angle response are unproven. Test at low speed first.")
     self._navigation_toggle = BigParamControl("navigation (alpha)", "NavigationEnabled",
                                               description="Turn-by-turn navigation with a route map. Set a destination from comma connect.")
     self._debug_mode_toggle = BigParamControl("ui debug mode", "ShowDebugInfo",
@@ -97,6 +101,7 @@ class DeveloperLayoutMici(NavScroller):
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
       self._alpha_long_toggle,
+      self._lta_test_toggle,
       self._debug_mode_toggle,
       self._navigation_toggle,
     ])
@@ -109,12 +114,13 @@ class DeveloperLayoutMici(NavScroller):
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("LateralManeuverMode", self._lat_maneuver_toggle),
       ("AlphaLongitudinalEnabled", self._alpha_long_toggle),
+      ("LTA_test", self._lta_test_toggle),
       ("ShowDebugInfo", self._debug_mode_toggle),
       ("NavigationEnabled", self._navigation_toggle),
     )
     onroad_blocked_toggles = (self._adb_toggle, self._joystick_toggle)
-    release_blocked_toggles = (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle, self._navigation_toggle)
-    engaged_blocked_toggles = (self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle)
+    release_blocked_toggles = (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle, self._lta_test_toggle, self._navigation_toggle)
+    engaged_blocked_toggles = (self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle, self._lta_test_toggle)
 
     # Hide non-release toggles on release builds
     for item in release_blocked_toggles:
@@ -202,3 +208,8 @@ class DeveloperLayoutMici(NavScroller):
       gui_app.push_widget(AlphaLongConfirmPage(lambda: do_toggle(True)))
     else:
       do_toggle(False)
+
+  def _on_lta_test_enabled(self, state: bool):
+    ui_state.params.put_bool("LTA_test", state, block=True)
+    restart_needed_callback()
+    self._update_toggles()
