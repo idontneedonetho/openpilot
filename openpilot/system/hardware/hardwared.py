@@ -25,6 +25,7 @@ from openpilot.common.linux import LinuxSystemStats
 from openpilot.system.loggerd.config import get_available_percent
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.hardware.power_monitoring import PowerMonitoring
+from openpilot.system.hardware.prius_park import PriusPark
 from openpilot.system.hardware.fan_controller import FanController
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
@@ -201,7 +202,9 @@ def hw_state_thread(end_event, hw_queue):
 def hardware_thread(end_event, hw_queue) -> None:
   system_stats = LinuxSystemStats() if sys.platform == "linux" else None
   pm = messaging.PubMaster(['deviceState'])
-  sm = messaging.SubMaster(["peripheralState", "gpsLocationExternal", "selfdriveState", "pandaStates", "chestnutState"], poll="pandaStates")
+  park = PriusPark() if HARDWARE.get_device_type() == "mici" else None
+  services = ["peripheralState", "gpsLocationExternal", "selfdriveState", "pandaStates", "chestnutState"]
+  sm = messaging.SubMaster(services + (["carState", "carParams"] if park else []), poll="pandaStates")
 
   count = 0
 
@@ -278,6 +281,10 @@ def hardware_thread(end_event, hw_queue) -> None:
       if onroad_conditions["ignition"]:
         onroad_conditions["ignition"] = False
         cloudlog.error("panda timed out onroad")
+
+    # Leave ignition and all normal startup interlocks intact. pandad still runs while parked.
+    if park is not None:
+      onroad_conditions["not_parked"] = not park.update(sm, onroad_conditions["ignition"], started_ts)
 
     # Run at 2Hz, plus either edge of ignition
     ign_edge = (started_ts is not None) != all(onroad_conditions.values())
@@ -418,7 +425,7 @@ def hardware_thread(end_event, hw_queue) -> None:
                          startup_conditions_prev=startup_conditions_prev, error=True)
       startup_blocked_ts = None
     else:
-      if onroad_conditions["ignition"] and (startup_conditions != startup_conditions_prev):
+      if onroad_conditions["ignition"] and onroad_conditions.get("not_parked", True) and (startup_conditions != startup_conditions_prev):
         cloudlog.event("Startup blocked", startup_conditions=startup_conditions, onroad_conditions=onroad_conditions, error=True)
         startup_conditions_prev = startup_conditions.copy()
         startup_blocked_ts = time.monotonic()
