@@ -25,6 +25,12 @@ DESCRIPTIONS = {
     "Enable this to switch to openpilot longitudinal control. " +
     "Changing this setting will restart openpilot if the car is powered on."
   ),
+  'lta_test': tr_noop(
+    "<b>TEST ONLY: Prius angle (LTA) steering on the swapped TSS2 rack.</b><br><br>" +
+    "Default is torque control. Enable to switch lateral control to steering-angle commands. " +
+    "0x191 gateway routing and EPS angle-command response are unproven. Test at low speed first. " +
+    "Changing this setting will restart openpilot if the car is powered on."
+  ),
 }
 
 
@@ -82,6 +88,14 @@ class DeveloperLayout(Widget):
       enabled=lambda: not ui_state.engaged,
     )
 
+    self._lta_test_toggle = toggle_item(
+      lambda: tr("Prius Angle Control (LTA Test)"),
+      description=lambda: tr(DESCRIPTIONS["lta_test"]),
+      initial_state=self._params.get_bool("LTA_test"),
+      callback=self._on_lta_test_enabled,
+      enabled=ui_state.is_offroad,
+    )
+
     self._ui_debug_toggle = toggle_item(
       lambda: tr("UI Debug Mode"),
       description="",
@@ -98,6 +112,7 @@ class DeveloperLayout(Widget):
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
       self._alpha_long_toggle,
+      self._lta_test_toggle,
       self._ui_debug_toggle,
     ], line_separator=True, spacing=0)
 
@@ -201,5 +216,26 @@ class DeveloperLayout(Widget):
 
     else:
       self._params.put_bool("AlphaLongitudinalEnabled", False, block=True)
+      self._params.put_bool("OnroadCycleRequested", True, block=True)
+      self._update_toggles()
+
+  def _on_lta_test_enabled(self, state: bool):
+    if state:
+      def confirm_callback(result: DialogResult):
+        if result == DialogResult.CONFIRM:
+          self._params.put_bool("LTA_test", True, block=True)
+          self._params.put_bool("OnroadCycleRequested", True, block=True)
+          self._update_toggles()
+        else:
+          self._lta_test_toggle.action_item.set_state(False)
+
+      content = (f"<h1>{self._lta_test_toggle.title}</h1><br>" +
+                 f"<p>{self._lta_test_toggle.description}</p>")
+
+      dlg = ConfirmDialog(content, tr("Enable"), rich=True, callback=confirm_callback)
+      gui_app.push_widget(dlg)
+
+    else:
+      self._params.put_bool("LTA_test", False, block=True)
       self._params.put_bool("OnroadCycleRequested", True, block=True)
       self._update_toggles()
