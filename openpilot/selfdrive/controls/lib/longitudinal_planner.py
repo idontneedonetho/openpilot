@@ -121,6 +121,14 @@ class LongitudinalPlanner:
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 
+    # Queue creep: if stopped and an in-lane lead pulls away with >5 m gap and MPC agrees,
+    # exit standstill even if the model keeps holding shouldStop.
+    lead = sm['radarState'].leadOne
+    if (sm['carState'].standstill and lead.present and abs(lead.yRel) <= 1.75 and
+        lead.dRel > 5.0 and lead.vLead > 0.5 and output_a_target_mpc > 0.0 and not cruise_should_stop):
+      self.output_a_target = max(self.output_a_target, 0.5)
+      self.output_should_stop = False
+
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
 
   def publish(self, sm, pm):
