@@ -13,16 +13,40 @@ from openpilot.selfdrive.navigation.pmtiles import HEADER_LENGTH
 
 CACHE_LIMIT = 64 * 1024 * 1024
 MERGE_GAP = 256 * 1024  # tiles this close together in the archive are fetched in one range request
+PROTOMAPS_BUILDS_URL = 'https://build-metadata.protomaps.dev/builds.json'
+PROTOMAPS_BASE_URL = 'https://build.protomaps.com'
+
+
+def default_local_tiles_path() -> Path:
+  return Path(Paths.comma_home() if PC else '/data') / 'navigation' / 'map.pmtiles'
+
+
+class LocalTiles:
+  def __init__(self, path: Path | str):
+    self.path = Path(path)
+    self._file = self.path.open('rb')
+    self.size = self.path.stat().st_size
+
+  def read(self, offset: int, length: int) -> bytes:
+    self._file.seek(offset)
+    return self._file.read(length)
+
+  def prefetch(self, ranges):
+    pass
+
+  def close(self):
+    self._file.close()
 
 
 class RemoteTiles:
-  def __init__(self):
+  def __init__(self, url: str | None = None):
     self.cache = Path(Paths.comma_home() if PC else '/data') / 'navigation' / 'tiles'
     self.cache.mkdir(parents=True, exist_ok=True, mode=0o700)
     self.session = requests.Session()
-    self.api = Api(Params().get('DongleId'))
+    self.source_url = (url or '').strip() or None
+    self.api = None if self.source_url is not None else Api(Params().get('DongleId'))
     self.url = ''
-    self.expires = 0
+    self.expires = 0.0
     self.etag = None
     self.size = 0
     version = self.cache / 'version'
@@ -37,13 +61,27 @@ class RemoteTiles:
       self.close()
       raise
 
+  def _resolve_url(self):
+    if self.source_url in ('protomaps', 'auto'):
+      response = self.session.get(PROTOMAPS_BUILDS_URL, timeout=10)
+      response.raise_for_status()
+      latest = response.json()[-1]['key']
+      self.url = f'{PROTOMAPS_BASE_URL}/{latest}'
+      self.expires = float('inf')
+    elif self.source_url is not None:
+      self.url = self.source_url
+      self.expires = float('inf')
+    else:
+      assert self.api is not None
+      response = self.api.get(f'v1/{self.api.dongle_id}/nav/tiles', access_token=self.api.get_token(), timeout=10)
+      response.raise_for_status()
+      metadata = response.json()
+      self.url, self.expires = metadata['url'], metadata['expires']
+
   def _fetch(self, offset: int, length: int) -> bytes:
     try:
       if time.time() >= self.expires - 60:  # noqa: TID251 - SAS expiry is a Unix timestamp
-        response = self.api.get(f'v1/{self.api.dongle_id}/nav/tiles', access_token=self.api.get_token(), timeout=10)
-        response.raise_for_status()
-        metadata = response.json()
-        self.url, self.expires = metadata['url'], metadata['expires']
+        self._resolve_url()
       headers = {'Range': f'bytes={offset}-{offset + length - 1}', 'Accept-Encoding': 'identity'}
       if self.etag is not None:
         headers['If-Match'] = self.etag

@@ -80,6 +80,7 @@ class PMTiles:
         raise ValueError("Expected gzip-compressed MVT vector tiles")
       if not 0 <= self.min_zoom <= self.max_zoom <= 26:
         raise ValueError("Unsupported PMTiles zoom range")
+      self.bounds = tuple(v / 1e7 for v in struct.unpack_from('<4i', header, 102))  # (min_lon, min_lat, max_lon, max_lat)
       for offset, length in ((self.root_offset, self.root_length), (self.leaf_offset, self.leaf_length), (self.data_offset, self.data_length)):
         if offset + length > self.size:
           raise ValueError("PMTiles section outside archive")
@@ -88,6 +89,10 @@ class PMTiles:
     except Exception:
       self.source.close()
       raise
+
+  def covers(self, lon: float, lat: float) -> bool:
+    min_lon, min_lat, max_lon, max_lat = self.bounds
+    return min_lon <= lon <= max_lon and min_lat <= lat <= max_lat
 
   def read(self, offset: int, length: int) -> bytes:
     if offset < 0 or length < 0 or offset + length > self.size:

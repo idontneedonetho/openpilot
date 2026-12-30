@@ -51,8 +51,17 @@ class RouteEngine:
     self.reroute_counter = 0
 
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN")
-    self.api = Api(self.params.get("DongleId")) if self.mapbox_token is None else None
-    self.mapbox_host = "https://api.mapbox.com" if self.mapbox_token is not None else API_HOST.rstrip('/') + '/v1/nav'
+    initial_token = (self.params.get("MapboxToken") or "").strip() or (self.mapbox_token or "").strip() or None
+    self.api = Api(self.params.get("DongleId")) if initial_token is None else None
+    self.mapbox_host = "https://api.mapbox.com" if initial_token is not None else API_HOST.rstrip('/') + '/v1/nav'
+
+  def _resolve_auth(self) -> tuple[str, str | None]:
+    token = (self.params.get("MapboxToken") or "").strip() or (self.mapbox_token or "").strip() or None
+    if token is not None:
+      return "https://api.mapbox.com", token
+    if self.api is None:
+      self.api = Api(self.params.get("DongleId"))
+    return API_HOST.rstrip('/') + '/v1/nav', self.api.get_token()
 
   def update(self):
     self.sm.update(0)
@@ -94,16 +103,15 @@ class RouteEngine:
 
   def calculate_route(self, destination):
     assert self.last_position is not None
-    cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
+    cloudlog.warning("Calculating route")
     self.nav_destination = destination
 
     lang = self.params.get('LanguageSetting')
     if lang is not None:
       lang = lang.replace('main_', '')
 
-    token = self.mapbox_token
-    if self.api is not None:
-      token = self.api.get_token()
+    host, token = self._resolve_auth()
+    self.mapbox_host = host
 
     params = {
       'access_token': token,
@@ -122,7 +130,7 @@ class RouteEngine:
     try:
       resp = requests.get(url, params=params, timeout=10)
       if resp.status_code != 200:
-        cloudlog.event("API request failed", status_code=resp.status_code, text=resp.text, error=True)
+        cloudlog.event("API request failed", status_code=resp.status_code, error=True)
       resp.raise_for_status()
 
       r = resp.json()
@@ -134,8 +142,8 @@ class RouteEngine:
         cloudlog.warning("Got empty route response")
         self.clear_route()
 
-    except requests.exceptions.RequestException:
-      cloudlog.exception("failed to get route")
+    except requests.exceptions.RequestException as exc:
+      cloudlog.warning(f"failed to get route: {type(exc).__name__}")
       self.clear_route()
 
   def send_instruction(self):
