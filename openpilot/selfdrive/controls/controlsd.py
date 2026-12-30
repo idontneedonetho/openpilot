@@ -27,6 +27,14 @@ LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
 
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
+AOL_GRAB_TORQUE = 150
+AOL_GRAB_FRAMES = 10  # 0.1 s at 100 Hz
+AOL_DRIVE_GEARS = (
+  car.CarState.GearShifter.drive,
+  car.CarState.GearShifter.low,
+  car.CarState.GearShifter.sport,
+  car.CarState.GearShifter.manumatic,
+)
 
 
 class Controls:
@@ -46,6 +54,14 @@ class Controls:
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
+    self.aol_enabled = (
+      self.params.get_bool("AlwaysOnLateral") and
+      self.CP.brand == "toyota" and
+      bool(self.CP.safetyConfigs) and
+      bool(self.CP.safetyConfigs[0].safetyParam & (16 << 8))
+    )
+    self.aol_lat_active = False
+    self.aol_grab_frames = 0
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -97,7 +113,34 @@ class Controls:
 
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
-    CC.latActive = self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
+    engaged_lat = self.sm['selfdriveState'].active
+    if self.aol_enabled:
+      lkas_pressed = any(b.type == car.CarState.ButtonEvent.Type.lkas and b.pressed for b in CS.buttonEvents)
+      blocked = (not CS.cruiseState.available or CS.gearShifter not in AOL_DRIVE_GEARS or
+                 CS.doorOpen or CS.seatbeltUnlatched or CS.steerFaultTemporary or CS.steerFaultPermanent or
+                 not CS.canValid or CS.canTimeout or
+                 any(e.immediateDisable or e.permanent for e in self.sm['onroadEvents']))
+      if blocked:
+        self.aol_lat_active = False
+        self.aol_grab_frames = 0
+      elif engaged_lat:
+        self.aol_lat_active = True
+        self.aol_grab_frames = 0
+      elif lkas_pressed:
+        self.aol_lat_active = not self.aol_lat_active
+        self.aol_grab_frames = 0
+      elif self.aol_lat_active:
+        if abs(CS.steeringTorque) > AOL_GRAB_TORQUE:
+          self.aol_grab_frames += 1
+          if self.aol_grab_frames >= AOL_GRAB_FRAMES:
+            self.aol_lat_active = False
+            self.aol_grab_frames = 0
+        else:
+          self.aol_grab_frames = 0
+    else:
+      self.aol_lat_active = False
+      self.aol_grab_frames = 0
+    CC.latActive = (engaged_lat or self.aol_lat_active) and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
 

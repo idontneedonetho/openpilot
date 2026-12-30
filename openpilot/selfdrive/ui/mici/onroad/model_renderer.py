@@ -141,11 +141,12 @@ class ModelRenderer(BaseModelRenderer):
       self._update_model(lead_one, path_x_array)
       self._transform_dirty = False
 
-    # lane lines and path fade out while disengaged
-    self._visible = 1 - self._status.weight(UIStatus.DISENGAGED)
+    # lane lines and path fade out while disengaged unless AOL (latActive) is steering
+    aol_active = bool(sm.valid['carControl'] and sm['carControl'].latActive and self._status.weight(UIStatus.DISENGAGED) > 0.5)
+    self._visible = 1.0 if aol_active else 1 - self._status.weight(UIStatus.DISENGAGED)
     if self._visible > 1e-2:
       self._draw_lane_lines()
-      self._draw_path()
+      self._draw_path(gray=aol_active)
 
     if render_lead_indicator:
       self._update_lead_bars(sm)
@@ -251,13 +252,13 @@ class ModelRenderer(BaseModelRenderer):
       color = self._get_ll_color(float(1.0 - self._road_edge_stds[i]), float(self._lane_line_probs[i + 1]) < 0.25, i == 0)
       draw_polygon(self._rect, road_edge.projected_points + offset, color)
 
-  def _draw_path(self):
+  def _draw_path(self, gray: bool = False):
     if not self._path.projected_points.size:
       return
 
     path_pts = self._path.projected_points + self._draw_offset()
 
-    if not ui_state.has_longitudinal_control:
+    if gray or not ui_state.has_longitudinal_control:
       draw_polygon(self._rect, path_pts, gradient=_faded(STOCK_PATH_GRADIENT, self._visible))
     elif len(self._path_gradient.colors) > 1:
       draw_polygon(self._rect, path_pts, gradient=_faded(self._path_gradient, self._visible))
