@@ -25,28 +25,16 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 # to be overcome to move it at all, this is compensated for too.
 
 KP = 0.8
-KI = 0.35
+KI = 0.15
 
 INTERP_SPEEDS = [1, 1.5, 2.0, 3.0, 5, 7.5, 10, 15, 30]
 KP_INTERP = [250, 120, 65, 30, 11.5, 5.5, 3.5, 2.0, KP]
 
 LP_FILTER_CUTOFF_HZ = 1.2
 JERK_LOOKAHEAD_SECONDS = 0.19
-JERK_GAIN = 0.22
+JERK_GAIN = 0.3
 LAT_ACCEL_REQUEST_BUFFER_SECONDS = 1.0
-CENTER_CHATTER_JERK_DEADZONE_SPEED_BP = [0.0, 8.0, 15.0, 25.0]
-CENTER_CHATTER_JERK_DEADZONE_SPEED_V = [0.0, 0.02, 0.08, 0.14]
-CENTER_CHATTER_JERK_DEADZONE_LAT_ACCEL_BP = [0.0, 0.24, 0.40]
-CENTER_CHATTER_JERK_DEADZONE_LAT_ACCEL_V = [1.0, 1.0, 0.0]
 VERSION = 1
-
-
-def center_chatter_friction_jerk_deadzone(v_ego: float, setpoint: float) -> float:
-  speed_deadzone = np.interp(max(v_ego, 0.0), CENTER_CHATTER_JERK_DEADZONE_SPEED_BP,
-                             CENTER_CHATTER_JERK_DEADZONE_SPEED_V)
-  center_weight = np.interp(abs(setpoint), CENTER_CHATTER_JERK_DEADZONE_LAT_ACCEL_BP,
-                            CENTER_CHATTER_JERK_DEADZONE_LAT_ACCEL_V)
-  return float(speed_deadzone * center_weight)
 
 class LatControlTorque(LatControl):
   def __init__(self, CP, CI, dt):
@@ -188,9 +176,7 @@ class LatControlTorque(LatControl):
     ff = gravity_adjusted_future_lateral_accel
     # latAccelOffset corrects roll compensation bias from device roll misalignment relative to car roll
     ff -= self.torque_params.latAccelOffset
-    jerk_deadzone = center_chatter_friction_jerk_deadzone(CS.vEgo, setpoint)
-    friction_jerk = math.copysign(max(abs(desired_lateral_jerk) - jerk_deadzone, 0.0), desired_lateral_jerk)
-    ff += get_friction(error + JERK_GAIN * friction_jerk, lateral_accel_deadzone, FRICTION_THRESHOLD, self.torque_params)
+    ff += get_friction(error + JERK_GAIN * desired_lateral_jerk, lateral_accel_deadzone, FRICTION_THRESHOLD, self.torque_params)
 
     if self.nnff_loaded and active:
       nnff_ff, nnff_error = self._nnff_update(CS, VM, params, setpoint, measurement, future_desired_lateral_accel,
