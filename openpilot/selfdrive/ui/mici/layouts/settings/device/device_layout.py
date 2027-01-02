@@ -9,7 +9,7 @@ from openpilot.common.time_helpers import system_time_valid
 from openpilot.selfdrive.ui.mici.layouts.settings.device.prime import PrimeScroller
 from openpilot.system.ui.widgets.scroller import NavRawScrollPanel, NavScroller
 from openpilot.selfdrive.ui.mici.widgets.info import InfoLayoutMici
-from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigCircleButton, BigToggle, BigParamControl
+from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigCircleButton, BigToggle, BigParamControl, BigMultiParamToggle
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmationDialog
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsPage
@@ -179,6 +179,10 @@ class DeviceLayoutMici(NavScroller):
     self._power_off_btn.set_visible(lambda: not ui_state.ignition)
 
     self._metric_toggle = BigToggle("use metric units", initial_state=ui_state.params.get_bool("IsMetric"), toggle_callback=self._on_metric_toggle)
+    self._onroad_mode_toggle = BigMultiParamToggle("onroad mode", "OnroadMode", ["auto", "offroad", "onroad"],
+                                                   description="Auto: offroad in Park, onroad otherwise.\\n" +
+                                                               "Offroad: stay offroad even with ignition on.\\n" +
+                                                               "Onroad: stay onroad even in Park.")
     record_front = BigParamControl("record & upload cabin camera", "RecordFront",
                                    description_icon=gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64),
                                    toggle_callback=restart_needed_callback, description="Upload cabin camera data to help improve driver monitoring.")
@@ -210,6 +214,7 @@ class DeviceLayoutMici(NavScroller):
       DeviceInfoLayoutMici(),
       self._pairing_button,
       self._metric_toggle,
+      self._onroad_mode_toggle,
       record_front,
       record_mic,
       review_training_guide_btn,

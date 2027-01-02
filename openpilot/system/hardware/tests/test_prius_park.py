@@ -55,6 +55,9 @@ class TestPriusPark:
   @pytest.mark.parametrize('gear', [0, 1, 8, 16, 63])
   def test_wake_without_card(self, gear):
     self.enter()
+    # Debounced exit: 2 bad polls still hold, 3rd wakes.
+    assert self.tick(gear=gear)
+    assert self.tick(gear=gear)
     assert not self.tick(gear=gear)
     assert not self.tick()
 
@@ -96,6 +99,8 @@ class TestPriusPark:
 
   def test_motion_wakes(self):
     self.enter()
+    assert self.tick(speed=2)
+    assert self.tick(speed=2)
     assert not self.tick(speed=2)
 
   @pytest.mark.parametrize('can', [False, True])

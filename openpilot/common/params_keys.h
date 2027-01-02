@@ -9,6 +9,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AccessToken", {CLEAR_ON_MANAGER_START | DONT_LOG, STRING}},
     {"AlwaysOnLateral", {PERSISTENT, BOOL, "0"}},
     {"NNFFEnabled", {PERSISTENT, BOOL, "0"}},
+    {"OnroadMode", {PERSISTENT, INT, "0"}}, // 0=auto, 1=offroad, 2=onroad
     {"AdbEnabled", {PERSISTENT, BOOL}},
     {"AlwaysOnDM", {PERSISTENT, BOOL}},
     {"AlwaysOnDMLock", {PERSISTENT, BOOL}},

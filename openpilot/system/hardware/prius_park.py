@@ -16,6 +16,7 @@ class PriusPark:
     self.last_poll = 0.
     self.holding = False
     self.inhibit = False
+    self.bad_polls = 0
 
   def _reset(self) -> bool:
     self.sock = None
@@ -73,10 +74,20 @@ class PriusPark:
         self.inhibit = self.holding
         return self._reset()
       updated = self.parser.update([(msg.logMonoTime, frames)])
-      # Toyota TSS-P GEAR_PACKET: 32 = P. Wheel speeds and their fault bits must all be zero.
+      # Toyota TSS-P GEAR_PACKET: 32 = P. Wheel speeds must all be zero.
+      # Check only the four speed signals; FAULT bits can be set while parked.
       if ((0x3BC in updated and self.parser.vl['GEAR_PACKET']['GEAR'] != 32) or
-          (0xAA in updated and any(self.parser.vl['WHEEL_SPEEDS'].values()))):
+          (0xAA in updated and any(self.parser.vl['WHEEL_SPEEDS'][f'WHEEL_SPEED_{wh}'] for wh in ('FL', 'FR', 'RL', 'RR')))):
+        if self.holding:
+          # Debounce exit: a single stray frame (e.g. one GEAR/WHEEL blip) should
+          # not flip the car back onroad while parked. Require 3 bad polls.
+          self.bad_polls += 1
+          if self.bad_polls < 3:
+            return True
+          self.bad_polls = 0
         return self._reset()
+      if self.holding:
+        self.bad_polls = 0
 
     # Allow two gear broadcasts after opening the socket; never enter on cached carState alone.
     if not self.holding and now - self.since < 2.5:

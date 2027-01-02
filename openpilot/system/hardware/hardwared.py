@@ -284,7 +284,12 @@ def hardware_thread(end_event, hw_queue) -> None:
 
     # Leave ignition and all normal startup interlocks intact. pandad still runs while parked.
     if park is not None:
-      onroad_conditions["not_parked"] = not park.update(sm, onroad_conditions["ignition"], started_ts)
+      if params.get("OnroadMode", return_default=True) == 2:  # onroad: bypass Park monitor
+        onroad_conditions["not_parked"] = True
+      else:
+        onroad_conditions["not_parked"] = not park.update(sm, onroad_conditions["ignition"], started_ts)
+      if params.get("OnroadMode", return_default=True) == 1:  # offroad: force offroad regardless of ignition
+        onroad_conditions["ignition"] = False
 
     # Run at 2Hz, plus either edge of ignition
     ign_edge = (started_ts is not None) != all(onroad_conditions.values())
