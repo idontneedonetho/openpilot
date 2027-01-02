@@ -28,6 +28,9 @@ class DrivingLayoutMici(NavScroller):
     conditional_lateral_toggle = BigParamControl("conditional lateral control", "AlwaysOnLateral",
                                                  description="Keep lateral active after cruise disengages until you grab the wheel " +
                                                              "(>150 torque for 0.1 s) or press LKA. Starts off on boot; toggle with LKA or cruise engage.")
+    nnff_toggle = BigParamControl("NNFF (neural network feedforward)", "NNFFEnabled",
+                                  description="Use a learned feedforward + torque-space error response instead of the linear model. " +
+                                              "Prius models only; restart controlsd to apply.")
     enable_openpilot = BigParamControl("enable openpilot", "OpenpilotEnabledToggle", toggle_callback=restart_needed_callback,
                                        description="Enable to use openpilot driver assistance.\n" +
                                                    "Disable to use your car's stock driver assistance.")
@@ -37,6 +40,7 @@ class DrivingLayoutMici(NavScroller):
       self._initial_cruise_speed,
       always_on_dm_toggle,
       conditional_lateral_toggle,
+      nnff_toggle,
       ldw_toggle,
       enable_openpilot,
     ])
@@ -46,11 +50,13 @@ class DrivingLayoutMici(NavScroller):
       ("IsLdwEnabled", ldw_toggle),
       ("AlwaysOnDM", always_on_dm_toggle),
       ("AlwaysOnLateral", conditional_lateral_toggle),
+      ("NNFFEnabled", nnff_toggle),
       ("OpenpilotEnabledToggle", enable_openpilot),
     )
 
     enable_openpilot.set_enabled(lambda: not ui_state.engaged)
     conditional_lateral_toggle.set_enabled(lambda: not ui_state.started)
+    nnff_toggle.set_enabled(lambda: not ui_state.started)
     always_on_dm_toggle.set_enabled(not ui_state.params.get_bool("AlwaysOnDMLock"))
 
     if ui_state.params.get_bool("ShowDebugInfo"):
